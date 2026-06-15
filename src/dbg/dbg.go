@@ -1,10 +1,15 @@
 package dbg
 
 import (
-	"fmt"
+	"bytes"
+	"log"
 )
 
-func E(format string, a ...any) {
-	fmt.Printf("[Err] " + format + " -- %v", a...)
-	fmt.Println()
+var (
+	buf bytes.Buffer
+	logger = log.New(&buf, "nacigo: ", log.Lshortfile)
+)
+
+func Print(err error) {
+	logger.Print(err)
 }

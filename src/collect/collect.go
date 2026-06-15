@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"os"
 	"errors"
-	// "os"
+	"html"
 
 	"github.com/npt218/nacigo/src/dbg"
 )
@@ -16,15 +16,23 @@ var pre_url string
 var prefix string
 
 type MyJSON struct {
-	ID      	int    	`json:"id"`
-	Link    	string 	`json:"link"`
+	ID      	int
+	Name		string
+	Link    	string
 	Rendered	string
 }
 
 func init() {
-	pre_url = ""
+	pre_url = read_env()
+
 	prefix = "out/out_"
 
+}
+
+func read_env() string {
+	f, _ := os.ReadFile("spec/info") // For read access.
+
+	return string(f)
 }
 
 func Hello() {
@@ -35,12 +43,14 @@ func UnmarshalJSON(data []byte) ([]MyJSON, error) {
 	var aux []struct {
 		ID      int    `json:"id"`
 		Link    string `json:"link"`
-		Content struct {
-			Rendered string `json:"rendered"`
-		} `json:"content"`
+		Slug 	string `json:"slug"`
+		Content struct{
+			Rendered	string `json:"rendered"`
+		}  `json:"content"`
 	}
 
 	if err := json.Unmarshal(data, &aux); err != nil {
+		dbg.Print(err)
 		return nil, err
 	}
 
@@ -49,21 +59,23 @@ func UnmarshalJSON(data []byte) ([]MyJSON, error) {
 		result = append(result, MyJSON{
 			ID:       item.ID,
 			Link:     item.Link,
-			Rendered: item.Content.Rendered,
+			Name: 	  item.Slug,
+			Rendered: Save_html(item.Content.Rendered, item.Slug),
 		})
 	}
 
 	return result, nil
 }
 
-func Do(number int) ([]MyJSON, error, error) {
-	var page []MyJSON
+func fetch_page(number int) ([]MyJSON, error, error) {
+	var jpage []MyJSON
 
-	url := fmt.Sprintf(pre_url+"%d", number)
+	url := fmt.Sprintf(pre_url + "%d", number)
 
 	resp, err := http.Get(url)
 
 	if err != nil {
+		dbg.Print(err)
 		return nil, nil, err
 	}
 	
@@ -72,24 +84,36 @@ func Do(number int) ([]MyJSON, error, error) {
 	body, err := io.ReadAll(resp.Body)
 
 	if err != nil {
-		return nil, nil, err
-	}
+		dbg.Print(err)
+		return nil, nil, err }
 
-	page, err = UnmarshalJSON(body)
+	jpage, err = UnmarshalJSON(body)
 
 	if err != nil {
 		var invalid struct {
 			Code string `json:"code"`
 		}
+
 		if err := json.Unmarshal(body, &invalid); err != nil {
-			return nil, nil, err
-		}
+			dbg.Print(err)
+			return nil, nil, err }
+
 		return nil, errors.New("Finish!"), err
 	}
 
-	return page, nil, nil
+	return jpage, nil, nil
 
 }
+
+func Save_html(rendered string, fileName string) string {
+	res := html.UnescapeString(rendered)
+
+	fileLink := "html/" + fileName + ".html"
+	os.WriteFile(fileLink, []byte(res), 0777)
+
+	return fileLink
+}
+
 
 func All() {
 	var total []MyJSON
@@ -99,17 +123,16 @@ func All() {
 
 	for {
 		page += 1
-		Res, invalid, err := Do(page)
+		Res, invalid, err := fetch_page(page)
 
 		fmt.Printf("\rCrawl page: %d", page)
 		if err != nil {
 			if invalid != nil {
-				fmt.Println()
+				fmt.Println(invalid)
 				break
 			}
-			fmt.Println()
-			msg := fmt.Sprintf("Failed to collect page: %d\n", page)
-			dbg.E(msg, err)
+			fmt.Println(err)
+			dbg.Print(err)
 			break
 		}
 		total = append(total, Res...)
@@ -117,26 +140,20 @@ func All() {
 		if i == 10 {
 			//build data of 10 pages to a json
 			data, err := json.Marshal(total)
-			if err != nil {
-				dbg.E("Build Json", err)
-			}
+			if err != nil { dbg.Print(err) }
 			
 			//write json of 10 pages to a file
 			output := fmt.Sprintf(prefix + "%d.json", id)
 			fmt.Println("\nWrite file ", output)
 
-			if err := os.WriteFile(output, data, 0755); err != nil {
-				dbg.E("Write file failed", err)
-			}
+			if err := os.WriteFile(output, data, 0755); err != nil { dbg.Print(err) }
 
 			//reset count and json data for new file; increase file id
 			i = 0
 			total = nil
 			id += 1
-		} else {
-			i += 1
-		}
+		} else { i += 1 }
 		
 	}
-
+	fmt.Println("Collect completed !!")
 }
